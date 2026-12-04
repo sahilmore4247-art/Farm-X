@@ -3,6 +3,8 @@ require_once __DIR__ . '/../config.php';
 
 header('Content-Type: application/json');
 
+verifyCsrfRequest();
+
 $currentUser = getCurrentUser($db);
 if (!$currentUser) {
     echo json_encode(['success' => false, 'require_login' => true, 'message' => 'Please login to submit an offer']);
@@ -10,14 +12,27 @@ if (!$currentUser) {
 }
 
 $listingId = intval($_POST['listing_id'] ?? 0);
-$farmerId = intval($_POST['farmer_id'] ?? 0);
 $offeredPrice = floatval($_POST['offered_price'] ?? 0);
 $quantity = floatval($_POST['quantity'] ?? 0);
 $unit = trim($_POST['unit'] ?? 'kg');
 $note = trim($_POST['note'] ?? '');
 
-if (!$listingId || !$farmerId || $offeredPrice <= 0 || $quantity <= 0) {
+if (!$listingId || $offeredPrice <= 0 || $quantity <= 0) {
     echo json_encode(['success' => false, 'message' => 'Please provide valid price and quantity']);
+    exit;
+}
+
+// Verify listing exists and derive authentic farmer_id from database
+$lStmt = $db->prepare("SELECT id, farmer_id, unit FROM listings WHERE id = ?");
+$lStmt->execute([$listingId]);
+$listingRow = $lStmt->fetch();
+if (!$listingRow) {
+    echo json_encode(['success' => false, 'message' => 'Listing not found']);
+    exit;
+}
+$farmerId = intval($listingRow['farmer_id']);
+if ($farmerId === intval($currentUser['id'])) {
+    echo json_encode(['success' => false, 'message' => 'You cannot make an offer on your own listing']);
     exit;
 }
 

@@ -2,21 +2,42 @@
 // Farm-X Configuration & Database Initializer
 $sessionDir = __DIR__ . '/data/sessions';
 if (!is_dir($sessionDir)) {
-    @mkdir($sessionDir, 0777, true);
+    @mkdir($sessionDir, 0750, true);
 }
 if (is_dir($sessionDir) && is_writable($sessionDir)) {
     @session_save_path($sessionDir);
 }
 
+$isHttps = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on')
+    || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
+
 if (session_status() === PHP_SESSION_NONE) {
+    @ini_set('session.use_strict_mode', '1');
+    @ini_set('session.use_only_cookies', '1');
+    @session_set_cookie_params([
+        'lifetime' => 0,
+        'path' => '/',
+        'secure' => $isHttps,
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
     @session_start();
 }
 
-// App Settings
+// Security headers for web requests
+if (php_sapi_name() !== 'cli' && !headers_sent()) {
+    header('X-Content-Type-Options: nosniff');
+    header('X-Frame-Options: SAMEORIGIN');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+}
+
+// App Settings (sanitize Host header to prevent Host Header Injection)
 define('APP_NAME', 'Farm-X');
 define('APP_TAGLINE', 'Direct Farm-to-Buyer Yield & Crop Marketplace');
 define('CURRENCY_SYMBOL', '₹');
-define('BASE_URL', (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://" . ($_SERVER['HTTP_HOST'] ?? 'localhost') . str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/Farm-X')));
+$rawHost = $_SERVER['HTTP_HOST'] ?? 'localhost';
+$safeHost = preg_match('/^[a-zA-Z0-9.\-:]+$/', $rawHost) ? $rawHost : 'localhost';
+define('BASE_URL', ($isHttps ? "https" : "http") . "://" . $safeHost . str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/Farm-X')));
 
 // SQLite Database Setup (zero-config, high performance, robust)
 $dbDir = __DIR__ . '/data';
@@ -189,7 +210,8 @@ function ensureAdminUser($db) {
     $checkAdmin = $db->prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1");
     $checkAdmin->execute();
     if (!$checkAdmin->fetch()) {
-        $hashedPwd = password_hash('admin123', PASSWORD_DEFAULT);
+        $adminPwd = getenv('FARMX_DEMO_ADMIN_PASS') ?: 'admin123';
+        $hashedPwd = password_hash($adminPwd, PASSWORD_DEFAULT);
         $ins = $db->prepare("
             INSERT INTO users (name, email, password, role, buyer_type, phone, location, bio, avatar, is_verified, verification_status)
             VALUES (?, ?, ?, 'admin', 'individual', '9876543210', 'Central HQ, New Delhi', 'Chief Agricultural Operations Admin for Farm-X verification and crop oversight.', 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&auto=format&fit=crop&q=80', 1, 'approved')
@@ -203,8 +225,9 @@ function ensureAdminUser($db) {
 }
 
 function seedSampleData($db) {
-    // Passwords hashed: default 'password123'
-    $hashedPwd = password_hash('password123', PASSWORD_DEFAULT);
+    // Passwords hashed via Bcrypt (overrideable with FARMX_DEMO_USER_PASS env var)
+    $demoPwd = getenv('FARMX_DEMO_USER_PASS') ?: 'password123';
+    $hashedPwd = password_hash($demoPwd, PASSWORD_DEFAULT);
 
     // 1. Seed Users (Farmers & Buyers)
     $farmers = [
@@ -599,4 +622,33 @@ function requireAuth() {
         header("Location: login.php");
         exit;
     }
+}
+
+function getCsrfToken() {
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf_token'];
+}
+
+function verifyCsrfRequest() {
+    if (php_sapi_name() === 'cli' || defined('FARMX_CLI_TEST')) {
+        return true;
+    }
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        return true;
+    }
+    $sessionToken = $_SESSION['csrf_token'] ?? '';
+    $requestToken = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? '');
+    if (empty($sessionToken) || empty($requestToken) || !hash_equals($sessionToken, $requestToken)) {
+        http_response_code(403);
+        header('Content-Type: application/json');
+        echo json_encode(['success' => false, 'message' => 'Security token mismatch. Please refresh the page and try again.']);
+        exit;
+    }
+    return true;
+}
+
+function isDemoModeEnabled() {
+    return getenv('FARMX_DISABLE_DEMO') !== '1';
 }

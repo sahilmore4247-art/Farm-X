@@ -27,6 +27,28 @@ if ($currentUser) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?= htmlspecialchars($pageTitle ?? APP_NAME . ' - ' . APP_TAGLINE) ?></title>
+    <meta name="csrf-token" content="<?= htmlspecialchars(getCsrfToken()) ?>">
+    <script>
+    (function() {
+        const origFetch = window.fetch;
+        window.fetch = function(input, init) {
+            init = init || {};
+            const method = (init.method || 'GET').toUpperCase();
+            const url = typeof input === 'string' ? input : (input && input.url) || '';
+            if (method !== 'GET' && !url.startsWith('http://') && !url.startsWith('https://')) {
+                const meta = document.querySelector('meta[name="csrf-token"]');
+                if (meta) {
+                    const headers = new Headers(init.headers || {});
+                    if (!headers.has('X-CSRF-Token')) {
+                        headers.set('X-CSRF-Token', meta.getAttribute('content'));
+                    }
+                    init.headers = headers;
+                }
+            }
+            return origFetch.call(this, input, init);
+        };
+    })();
+    </script>
     <!-- Editorial Serif + Modern Geometric Sans Typography -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

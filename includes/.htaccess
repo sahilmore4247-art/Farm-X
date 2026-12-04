@@ -1,0 +1,2 @@
+# Deny all direct HTTP access to internal PHP template includes
+Require all denied

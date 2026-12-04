@@ -1,0 +1,20 @@
+# Farm-X Root Apache Security Configuration
+Options -Indexes
+
+# Block direct HTTP access to hidden files (.git, .gitignore, .env, .htaccess)
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# Block access to SQLite databases, SQL dumps, ZIPs, logs, and docs
+<FilesMatch "\.(sqlite|sqlite3|db|sql|zip|log|bak|md|pptx)$">
+    Require all denied
+</FilesMatch>
+
+# HTTP Security Headers
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+</IfModule>

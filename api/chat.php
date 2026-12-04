@@ -3,8 +3,18 @@ require_once __DIR__ . '/../config.php';
 
 header('Content-Type: application/json');
 
+verifyCsrfRequest();
+
 $currentUser = getCurrentUser($db);
 $action = $_GET['action'] ?? '';
+
+if (!$currentUser) {
+    http_response_code(401);
+    echo json_encode(['success' => false, 'require_login' => true, 'message' => 'Authentication required']);
+    exit;
+}
+
+$myId = intval($currentUser['id']);
 
 if ($action === 'init_conversation') {
     if (!$currentUser) {
@@ -63,6 +73,15 @@ if ($action === 'fetch_messages') {
         exit;
     }
 
+    // Verify caller is a participant of this conversation
+    $perm = $db->prepare("SELECT id FROM conversations WHERE id = ? AND (farmer_id = ? OR buyer_id = ?)");
+    $perm->execute([$convId, $myId, $myId]);
+    if (!$perm->fetch()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Access denied']);
+        exit;
+    }
+
     $stmt = $db->prepare("
         SELECT m.*, u.name as sender_name, u.avatar as sender_avatar
         FROM messages m
@@ -73,7 +92,6 @@ if ($action === 'fetch_messages') {
     $stmt->execute([$convId, $sinceId]);
     $rows = $stmt->fetchAll();
 
-    $myId = $currentUser ? $currentUser['id'] : 0;
     $messages = [];
     foreach ($rows as $r) {
         $messages[] = [
@@ -93,18 +111,23 @@ if ($action === 'fetch_messages') {
 }
 
 if ($action === 'send_message') {
-    if (!$currentUser) {
-        echo json_encode(['success' => false, 'message' => 'Please login to send message']);
-        exit;
-    }
-
     $convId = intval($_POST['conversation_id'] ?? 0);
     $text = trim($_POST['message'] ?? '');
-    $type = $_POST['type'] ?? 'text';
+    $rawType = $_POST['type'] ?? 'text';
+    $type = in_array($rawType, ['text', 'offer'], true) ? $rawType : 'text';
     $offerData = $_POST['offer_data'] ?? null;
 
     if (!$convId || (empty($text) && empty($offerData))) {
         echo json_encode(['success' => false, 'message' => 'Empty message']);
+        exit;
+    }
+
+    // Verify caller is a participant of this conversation
+    $perm = $db->prepare("SELECT id FROM conversations WHERE id = ? AND (farmer_id = ? OR buyer_id = ?)");
+    $perm->execute([$convId, $myId, $myId]);
+    if (!$perm->fetch()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Access denied']);
         exit;
     }
 
@@ -114,7 +137,7 @@ if ($action === 'send_message') {
     ");
     $stmt->execute([
         $convId, 
-        $currentUser['id'], 
+        $myId, 
         $text, 
         $type, 
         $offerData ? (is_string($offerData) ? $offerData : json_encode($offerData)) : null
@@ -133,7 +156,7 @@ if ($action === 'send_message') {
         'success' => true,
         'message_item' => [
             'id' => $msgId,
-            'sender_id' => $currentUser['id'],
+            'sender_id' => $myId,
             'sender_name' => $currentUser['name'],
             'message' => $text,
             'message_type' => $type,
@@ -146,20 +169,29 @@ if ($action === 'send_message') {
 }
 
 if ($action === 'respond_offer') {
-    if (!$currentUser) {
-        echo json_encode(['success' => false, 'message' => 'Please login']);
-        exit;
-    }
-
     $msgId = intval($_POST['message_id'] ?? 0);
-    $status = $_POST['status'] ?? 'accepted'; // 'accepted' or 'rejected'
+    $rawStatus = $_POST['status'] ?? 'accepted';
+    $status = in_array($rawStatus, ['accepted', 'rejected'], true) ? $rawStatus : 'rejected';
 
-    $stmt = $db->prepare("SELECT * FROM messages WHERE id = ?");
+    $stmt = $db->prepare("
+        SELECT m.*, c.farmer_id, c.buyer_id
+        FROM messages m
+        JOIN conversations c ON m.conversation_id = c.id
+        WHERE m.id = ?
+    ");
     $stmt->execute([$msgId]);
     $msg = $stmt->fetch();
 
     if (!$msg || !$msg['offer_data']) {
         echo json_encode(['success' => false, 'message' => 'Offer not found']);
+        exit;
+    }
+
+    // Only the receiving participant (not the sender) can accept/decline an offer
+    $isParticipant = ($msg['farmer_id'] == $myId || $msg['buyer_id'] == $myId);
+    if (!$isParticipant || $msg['sender_id'] == $myId) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'message' => 'Not authorized to respond to this offer']);
         exit;
     }
 

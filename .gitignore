@@ -1,0 +1,34 @@
+# Farm-X Security & Repository Hygiene
+
+# Runtime databases & session tokens (CRITICAL: never commit)
+data/*.sqlite
+data/*.sqlite-*
+data/*.db
+data/sessions/
+!data/.htaccess
+!data/.gitkeep
+
+# User-uploaded content
+uploads/*
+!uploads/.htaccess
+!uploads/.gitkeep
+
+# Environment secrets & local overrides
+.env
+.env.*
+!.env.example
+
+# Archives, backups, logs & temporary files
+*.zip
+*.tar.gz
+*.rar
+*.log
+*.bak
+*.tmp
+
+# OS & IDE files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

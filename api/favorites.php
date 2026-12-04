@@ -3,6 +3,8 @@ require_once __DIR__ . '/../config.php';
 
 header('Content-Type: application/json');
 
+verifyCsrfRequest();
+
 $currentUser = getCurrentUser($db);
 if (!$currentUser) {
     echo json_encode(['success' => false, 'require_login' => true, 'message' => 'Please login to save favorites']);

@@ -23,8 +23,16 @@ if (!$crop) {
     die("Crop listing not found.");
 }
 
-// Increment views count
-$db->exec("UPDATE listings SET views_count = views_count + 1 WHERE id = " . $crop['id']);
+$viewer = getCurrentUser($db);
+$isApproved = ($crop['approval_status'] ?? 'approved') === 'approved';
+$isOwnerOrAdmin = $viewer && ($viewer['role'] === 'admin' || intval($viewer['id']) === intval($crop['farmer_id']));
+if (!$isApproved && !$isOwnerOrAdmin) {
+    die("This crop listing is awaiting admin verification.");
+}
+
+// Increment views count via prepared statement
+$viewStmt = $db->prepare("UPDATE listings SET views_count = views_count + 1 WHERE id = ?");
+$viewStmt->execute([$crop['id']]);
 
 // Parse images
 $images = json_decode($crop['images'], true) ?: ['https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?w=800'];

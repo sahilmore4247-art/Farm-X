@@ -1,0 +1,2 @@
+# Deny all direct HTTP requests to runtime database and session files
+Require all denied

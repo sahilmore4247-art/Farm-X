@@ -3,6 +3,8 @@ require_once __DIR__ . '/../config.php';
 
 header('Content-Type: application/json');
 
+verifyCsrfRequest();
+
 $currentUser = getCurrentUser($db);
 
 // Strict Admin Access Control
