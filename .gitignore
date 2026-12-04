@@ -1,13 +1,13 @@
-# Private configuration and database data
-config.php
-database.sql
-data/farmx.sqlite
-data/sessions/
+# # Private configuration and database data
+# config.php
+# database.sql
+# data/farmx.sqlite
+# data/sessions/
 
-# User-uploaded files
-uploads/
+# # User-uploaded files
+# uploads/
 
-# Editor / system files
-.vscode/
-.DS_Store
-Thumbs.db
+# # Editor / system files
+# .vscode/
+# .DS_Store
+# Thumbs.db
